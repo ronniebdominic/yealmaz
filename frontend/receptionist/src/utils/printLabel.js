@@ -35,8 +35,10 @@ export function printCaseLabel(data) {
   // else in notes prints below as free-text.
   const escapeHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const notesLines = (data.notes || '').split('\n').filter(Boolean);
-  const threeDLine = notesLines.find(l => l.startsWith('📧 3D file intake'));
-  const otherNotes = notesLines.filter(l => l !== threeDLine).join('\n');
+  // Older notes start the line with 📧; newer ones don't — match either.
+  const rawThreeD  = notesLines.find(l => /^(?:📧\s*)?3D file intake\b/i.test(l.trim()));
+  const threeDLine = rawThreeD ? rawThreeD.trim().replace(/^📧\s*/, '') : null;
+  const otherNotes = notesLines.filter(l => l !== rawThreeD).join('\n');
 
   const w = window.open('', '_blank');
   w.document.write(`<!DOCTYPE html>
@@ -304,7 +306,7 @@ export function printCaseLabel(data) {
     ${threeDLine ? `
     <div class="info-cell full threed">
       <div class="info-label">3D File Intake</div>
-      <div class="info-value">${escapeHtml(threeDLine.replace('📧 ', ''))}</div>
+      <div class="info-value">${escapeHtml(threeDLine)}</div>
     </div>` : ''}
   </div>
 

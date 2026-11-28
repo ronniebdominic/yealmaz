@@ -18,10 +18,22 @@ import {
   MdLocationOn, MdCall, MdPalette, MdInventory2, MdAssignment, MdTwoWheeler,
   MdPrecisionManufacturing, MdCelebration, MdCheckCircle, MdAutoAwesome,
   MdVisibility, MdPrint, MdDashboard, MdMoveToInbox, MdAdd,
-  MdMedicalServices, MdLogout, MdPendingActions,
+  MdMedicalServices, MdLogout, MdPendingActions, MdViewInAr,
 } from 'react-icons/md';
 import { todayLocal, toLocalDateString } from '../utils/date';
-import { scanFeeFromNotes } from '../utils/scanFee';
+import { scanFeeFromNotes, threeDArches } from '../utils/scanFee';
+
+// "3D File" tag for cases that came in as an emailed digital scan (no physical
+// impression to collect) — the scan file itself arrives by email, not in the app.
+function ThreeDTag({ notes }) {
+  const arches = threeDArches(notes);
+  if (arches == null) return null;
+  return (
+    <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 7px', borderRadius: 20, background: 'var(--blue-dim, rgba(59,130,246,0.12))', color: 'var(--blue)', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+      <MdViewInAr size={12} /> 3D File{arches ? ` · ${arches}` : ''}
+    </span>
+  );
+}
 import LeaveRequestButton from '../components/LeaveRequestButton';
 import OriginalCasePicker from '../components/OriginalCasePicker';
 import ThemeToggle from '../components/ThemeToggle';
@@ -439,6 +451,15 @@ function AcceptForm({ c, pricesData, priceMap, expressPriceMap, durationMap, exp
       <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-1)', marginBottom: 14 }}>
         ✓ Accept Case — Fill in Details & Assign Scan Number
       </div>
+      {threeDArches(c.notes) != null && (
+        <div style={{ marginBottom: 12, padding: '8px 12px', borderRadius: 8, background: 'var(--blue-dim, rgba(59,130,246,0.12))', color: 'var(--blue)', fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
+          <MdViewInAr size={16} />
+          <span>
+            <b>3D file order</b>{threeDArches(c.notes) ? ` — arches scanned: ${threeDArches(c.notes)}` : ''}. The scan file comes by email.
+            {scanFee > 0 && <> Scan fee Br {scanFee.toLocaleString('en-US')} is included in the amount.</>}
+          </span>
+        </div>
+      )}
       {/* Patient Name */}
       <div style={{ marginBottom: 10 }}>
         <label style={lbl}>PATIENT NAME *</label>
@@ -842,6 +863,7 @@ function AcceptCasesSection({ queryClient }) {
               {c.deliveryType === 'EXPRESS' && <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 7px', borderRadius: 20, background: 'rgba(240,165,0,0.12)', color: 'var(--amber)', display: 'inline-flex', alignItems: 'center', gap: 3 }}><MdBolt size={12} /> Express</span>}
               {c.remake && <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 7px', borderRadius: 20, background: 'var(--red-dim)', color: 'var(--red)', display: 'inline-flex', alignItems: 'center', gap: 3 }}><MdAutorenew size={12} /> Remake</span>}
               {c.redo   && <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 7px', borderRadius: 20, background: 'var(--amber-dim)', color: 'var(--amber)', display: 'inline-flex', alignItems: 'center', gap: 3 }}><MdAutorenew size={12} /> Redo</span>}
+              <ThreeDTag notes={c.notes} />
             </div>
             <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-1)', marginBottom: 2 }}>
               {isPlaceholderName(c.patientName)
