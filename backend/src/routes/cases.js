@@ -9,6 +9,7 @@ const { holdCasePoints, releaseCasePoints } = require('./rewards');
 const { clawBackCasePoints } = require('../utils/rewards');
 const { buildWorkbookBuffer, sendXlsx } = require('../utils/excel');
 const { startOfDay, endOfDay } = require('../utils/dateRange');
+const { scanFeeFromNotes, withoutScanFee } = require('../utils/scanFee');
 
 const router = express.Router();
 const prisma = require('../db');
@@ -608,8 +609,11 @@ router.post('/bulk', protect, async (req, res) => {
 
     const cases = await prisma.$transaction(async (tx) => {
       const created = [];
-      for (const item of items) {
-        created.push(await createSingleCase(tx, withoutClinicOnlyFields(req.user, { ...shared, ...item, clinicId, orderGroupId }), req.user));
+      for (const [i, item] of items.entries()) {
+        // The 3D scan fee note rides on the first item only, so accepting a
+        // sibling case never charges the fee a second time.
+        const notes = i === 0 ? shared.notes : withoutScanFee(shared.notes);
+        created.push(await createSingleCase(tx, withoutClinicOnlyFields(req.user, { ...shared, notes, ...item, clinicId, orderGroupId }), req.user));
       }
       return created;
     });
@@ -764,6 +768,17 @@ router.post('/:id/accept', protect, restrict('ADMIN', 'RECEPTIONIST'), async (re
       orderGroupId: orderGroupId || null,
     };
 
+    // The delivery clock starts when the lab accepts the case, not when the order was placed — an app or phone
+    // order can sit uncollected for days, and counting from then made cases look late before the lab had them.
+    // A due date the receptionist picked on the form still wins.
+    if (updatedData.dueDate === undefined) {
+      const isExp = (updatedData.deliveryType ?? existing.deliveryType) === 'EXPRESS';
+      const days = await getDueDays(prisma, updatedData.workType ?? existing.workType, isExp);
+      const due = new Date();
+      due.setDate(due.getDate() + days);
+      updatedData.dueDate = due;
+    }
+
     // A clinic submission has no price (clinics can't set one), so if the form sent no total, price it from the
     // lab's price list here rather than leaving the case unpriced. An amount the receptionist typed always wins.
     if (!isRemake && updatedData.totalAmount === undefined && existing.totalAmount == null) {
@@ -772,7 +787,8 @@ router.post('/:id/accept', protect, restrict('ADMIN', 'RECEPTIONIST'), async (re
         const useExpress = (updatedData.deliveryType ?? existing.deliveryType) === 'EXPRESS' && priceRow.expressPrice != null;
         const unitPrice = useExpress ? priceRow.expressPrice : priceRow.price;
         const count = priceRow.isFlatRate ? 1 : Math.max(1, updatedData.units ?? existing.units ?? 1);
-        let amount = unitPrice * count;
+        // Plus the 3D file intake fee the clinic's order recorded in its notes.
+        let amount = unitPrice * count + scanFeeFromNotes(updatedData.notes ?? existing.notes);
         if (updatedData.discountType) {
           const dv = parseFloat(updatedData.discountValue) || 0;
           amount = Math.max(0, updatedData.discountType === 'PERCENT' ? amount * (1 - dv / 100) : amount - dv);
@@ -1559,7 +1575,7 @@ const FLOAT_FIELDS = new Set(['totalAmount']);
 const DATE_FIELDS  = new Set(['dueDate', 'deliveryDate']);
 const BOOL_FIELDS  = new Set(['remake', 'redo', 'isRedo']);
 
-router.patch('/:id', protect, restrict('ADMIN'), async (req, res) => {
+router.patch('/:id', protect, restrict('ADMIN', 'RECEPTIONIST'), async (req, res) => {
   try {
     const existing = await prisma.case.findUnique({ where: { id: req.params.id }, include: { payment: true } });
     if (!existing) return res.status(404).json({ error: 'Case not found.' });
@@ -1645,7 +1661,7 @@ router.patch('/:id', protect, restrict('ADMIN'), async (req, res) => {
         caseId: req.params.id,
         stageName: existing.status,
         scannedBy: req.user.name,
-        notes: `Case details edited by ${req.user.name} (admin)${clinicChangeNote}${amountNote}`,
+        notes: `Case details edited by ${req.user.name} (${req.user.role === 'ADMIN' ? 'admin' : 'receptionist'})${clinicChangeNote}${amountNote}`,
       }
     });
 

@@ -60,6 +60,7 @@ export default function AdminDataHealth() {
               <div style={{ fontSize: 13, color: 'var(--text-3)', marginBottom: 12 }}>
                 Outstanding, calculated directly from the cases: <b>{data.expected.count}</b> unpaid delivered cases ·{' '}
                 <b>{br(data.expected.amount)}</b> · checked {format(new Date(data.checkedAt), 'dd MMM, HH:mm')}
+                {data.scope && <div style={{ marginTop: 4 }}>Checks below cover: <b>{data.scope}</b></div>}
               </div>
               <div className="table-wrap">
                 <table>

@@ -6,6 +6,7 @@ import api, { downloadExport } from '../api';
 import { format } from 'date-fns';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import CaseDetailModal from '../components/CaseDetailModal';
+import EditCaseModal from '../components/EditCaseModal';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { MdFileDownload, MdSearch, MdAutorenew, MdAssignment } from 'react-icons/md';
@@ -56,6 +57,18 @@ export default function Cases() {
   const [page,      setPage]      = useState(1);
   const [selectedCase, setSelectedCase] = useState(null);
   const [exporting, setExporting] = useState(false);
+  const [editCase,  setEditCase]  = useState(null);
+
+  // The list rows are trimmed, so load the full case before editing — the
+  // edit form saves every field, and a missing one would be blanked.
+  const openEdit = async (c) => {
+    try {
+      const res = await api.get(`/cases/${c.id}`);
+      setEditCase(res.data);
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Could not load the case');
+    }
+  };
 
   // Active filter label for banner
   const filterLabel = searchParams.get('label') || '';
@@ -259,6 +272,9 @@ export default function Cases() {
                         <button className="btn btn-ghost btn-sm" onClick={() => setSelectedCase(c)}>
                           View
                         </button>
+                        <button className="btn btn-ghost btn-sm" onClick={() => openEdit(c)}>
+                          Edit
+                        </button>
                       </td>
                     </tr>
                   ))}
@@ -281,6 +297,15 @@ export default function Cases() {
         <CaseDetailModal
           caseId={selectedCase.id}
           onClose={() => { setSelectedCase(null); queryClient.invalidateQueries({ queryKey: ['cases'] }); }}
+        />
+      )}
+
+      {editCase && (
+        <EditCaseModal
+          caseData={editCase}
+          clinicList={clinicList}
+          onDone={() => { setEditCase(null); queryClient.invalidateQueries({ queryKey: ['cases'] }); }}
+          onClose={() => setEditCase(null)}
         />
       )}
     </Layout>

@@ -7,6 +7,7 @@ const { startOfDay, endOfDay } = require('../utils/dateRange');
 const { DEPT_SHORT_LABELS, SCAN_PATTERN, localDayKey } = require('../utils/scanAttribution');
 const { PICKUP_IMPRESSION_NOTE, buildAgentNameMaps, matchDeliveryAgent, matchDeliveryAgentDetailed, NON_AGENT_DELIVERY_MARKERS, isNonAgentDeliveredNote, isSelfPickupNote, isHistoricalRegistrationNote, isPaymentCollectionNote, DELIVERY_EVENT_STAGE_OR, classifyDeliveryEvent } = require('../utils/deliveryAttribution');
 
+const { productCategory } = require('../utils/productCategory');
 const router = express.Router();
 const prisma = require('../db');
 const { NOT_ATTENDANCE_ONLY } = require('../utils/attendanceOnly');
@@ -440,7 +441,12 @@ async function computeAdminAnalytics({ from, to, clinicId, search } = {}) {
       // (deliveredFilter), same reasoning as everything else in this section.
       prisma.case.findMany({
         where: deliveredFilter,
-        select: { createdAt: true, deliveryDate: true, dueDate: true },
+        select: {
+          createdAt: true, deliveryDate: true, dueDate: true,
+          // Turnaround runs from when the lab accepted the case, not from when
+          // the order was placed — an app/phone order may sit uncollected for days.
+          stages: { where: { stageName: 'CASE_ACCEPTED' }, orderBy: { scannedAt: 'asc' }, take: 1, select: { scannedAt: true } },
+        },
       }),
       // Delivered cases in this cohort, with their billed amount and payment
       // status — feeds both Total Case Value and Outstanding below. A case's
@@ -519,7 +525,7 @@ async function computeAdminAnalytics({ from, to, clinicId, search } = {}) {
     // fallback (payment.amount, else case.totalAmount) as everywhere else.
     let totalCaseValue = 0;
     for (const c of casesByWorkType) {
-      const wt = c.workType || 'Other';
+      const wt = productCategory(c.workType);
       if (!workTypeMap[wt]) workTypeMap[wt] = { count: 0, revenue: 0, units: 0 };
       workTypeMap[wt].count += 1;
       workTypeMap[wt].units += c.units || 0;
@@ -547,7 +553,8 @@ async function computeAdminAnalytics({ from, to, clinicId, search } = {}) {
     if (deliveredCasesData.length > 0) {
       const turnarounds = deliveredCasesData.map(c => {
         const msPerDay = 1000 * 60 * 60 * 24;
-        return (new Date(c.deliveryDate) - new Date(c.createdAt)) / msPerDay;
+        const start = c.stages?.[0]?.scannedAt || c.createdAt;
+        return Math.max(0, new Date(c.deliveryDate) - new Date(start)) / msPerDay;
       });
       avgTurnaroundDays = Math.round(turnarounds.reduce((s, d) => s + d, 0) / turnarounds.length);
 
@@ -1293,10 +1300,15 @@ Object.assign(router, {
 // figures drift (impossible delivery dates, payment amounts that no longer
 // match their case, case/payment status out of step).
 const UNPAID_PAY = ['PENDING', 'PAYMENT_REQUESTED', 'SCREENSHOT_UPLOADED', 'REJECTED'];
+// The checks only look at cases that have finished production — ready to
+// dispatch, out for delivery, or delivered. A case still in the lab is often
+// mid-pricing (accepted, amount still being settled), which flagged it as a
+// "problem" that was really just work in progress.
+const HEALTH_SCOPE = ['READY_TO_DISPATCH', 'OUT_FOR_DELIVERY', 'DELIVERED'];
 
 async function findAmountMismatches() {
   const rows = await prisma.case.findMany({
-    where: { totalAmount: { gt: 0 }, payment: { is: { status: { in: UNPAID_PAY } } } },
+    where: { status: { in: HEALTH_SCOPE }, totalAmount: { gt: 0 }, payment: { is: { status: { in: UNPAID_PAY } } } },
     select: { id: true, caseNumber: true, totalAmount: true, status: true, clinic: { select: { name: true } }, payment: { select: { amount: true } } },
   });
   return rows.filter(r => r.payment && r.payment.amount !== r.totalAmount);
@@ -1340,7 +1352,7 @@ router.get('/reconcile', protect, restrict('ADMIN'), async (req, res) => {
       }),
       findAmountMismatches(),
       prisma.case.findMany({
-        where: { payment: { isNot: null }, status: { not: 'CANCELLED' } },
+        where: { payment: { isNot: null }, status: { in: HEALTH_SCOPE } },
         select: { id: true, caseNumber: true, paymentStatus: true, payment: { select: { status: true } }, clinic: { select: { name: true } } },
       }),
     ]);
@@ -1349,6 +1361,7 @@ router.get('/reconcile', protect, restrict('ADMIN'), async (req, res) => {
     const sample = (arr, f) => arr.slice(0, 15).map(f);
     res.json({
       checkedAt: new Date(),
+      scope: 'Ready to dispatch, out for delivery and delivered cases',
       expected: { count: expectedCount, amount: expectedAmount },
       figures,
       allAgree: figures.every(f => f.ok),

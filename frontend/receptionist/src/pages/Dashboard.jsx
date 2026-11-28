@@ -21,6 +21,7 @@ import {
   MdMedicalServices, MdLogout, MdPendingActions,
 } from 'react-icons/md';
 import { todayLocal, toLocalDateString } from '../utils/date';
+import { scanFeeFromNotes } from '../utils/scanFee';
 import LeaveRequestButton from '../components/LeaveRequestButton';
 import OriginalCasePicker from '../components/OriginalCasePicker';
 import ThemeToggle from '../components/ThemeToggle';
@@ -304,6 +305,10 @@ function AcceptForm({ c, pricesData, priceMap, expressPriceMap, durationMap, exp
     [pricesData]
   );
 
+  // 3D file intake fee (Br 500/arch) the clinic's order recorded in its notes —
+  // added on top of the work-type price so the total matches what the clinic saw.
+  const scanFee = scanFeeFromNotes(c.notes);
+
   // Units follow the odontogram selection once teeth are picked (same rule as
   // New Case's tooth chart) — manual entry only applies when nothing's selected.
   const units = selectedTeeth.length > 0 ? String(selectedTeeth.length) : manualUnits;
@@ -314,7 +319,7 @@ function AcceptForm({ c, pricesData, priceMap, expressPriceMap, durationMap, exp
     const unitPrice = isExp && expressPriceMap[wt] != null ? expressPriceMap[wt] : (priceMap[wt] ?? null);
     if (unitPrice != null) {
       const count = flatRateMap[wt] ? 1 : Math.max(1, parseInt(u) || 1);
-      setTotalAmount(String(unitPrice * count));
+      setTotalAmount(String(unitPrice * count + scanFee));
     }
     const days = isExp && expressDurMap[wt] ? expressDurMap[wt] : (durationMap[wt] ?? 5);
     const d = new Date(); d.setDate(d.getDate() + days);
@@ -381,7 +386,7 @@ function AcceptForm({ c, pricesData, priceMap, expressPriceMap, durationMap, exp
   const isExpress   = orderType === 'EXPRESS';
   const unitPrice   = isExpress && expressPriceMap[selWorkType] != null ? expressPriceMap[selWorkType] : (priceMap[selWorkType] ?? null);
   const count       = selWorkType && flatRateMap[selWorkType] ? 1 : Math.max(1, parseInt(units) || 1);
-  const calcAmt     = unitPrice != null ? unitPrice * count : null;
+  const calcAmt     = unitPrice != null ? unitPrice * count + scanFee : null;
 
   const discountNum = parseFloat(discountValue);
   const hasDiscount = discountType && !isNaN(discountNum) && discountNum >= 0;
@@ -545,7 +550,7 @@ function AcceptForm({ c, pricesData, priceMap, expressPriceMap, durationMap, exp
             <label style={lbl}>
               AMOUNT (BR)
               {showLineage && <span style={{ marginLeft: 6, fontWeight: 400, color: 'var(--red)' }}>🔒 Br 0 — pending Operation Manager review</span>}
-              {!showLineage && calcAmt != null && !isLocked && <span style={{ marginLeft: 6, fontWeight: 400, color: isExpress ? 'var(--amber)' : 'var(--green)' }}>auto: Br {calcAmt.toLocaleString('en-US')}</span>}
+              {!showLineage && calcAmt != null && !isLocked && <span style={{ marginLeft: 6, fontWeight: 400, color: isExpress ? 'var(--amber)' : 'var(--green)' }}>auto: Br {calcAmt.toLocaleString('en-US')}{scanFee > 0 && ` (incl. Br ${scanFee.toLocaleString('en-US')} 3D scan fee)`}</span>}
               {!showLineage && isLocked && <span style={{ marginLeft: 6, fontWeight: 400, color: 'var(--red)' }}>🔒 locked — {discountType === 'PERCENT' ? `${discountNum}% off` : `Br ${discountNum.toLocaleString('en-US')} off`} Br {calcAmt.toLocaleString('en-US')}</span>}
             </label>
             <input type="number" style={{ ...inputSt, ...((isLocked || showLineage) ? { background: 'var(--surface-2)', color: 'var(--text-2)', cursor: 'not-allowed' } : {}) }}
