@@ -701,7 +701,7 @@ function AcceptCasesSection({ queryClient }) {
   const [submitting, setSubmitting] = useState(false);
   const [arrivedSearch, setArrivedSearch] = useState('');
   // NOTE: form state for the accept form now lives in <AcceptForm> (module-level component)
-  // so typing in any field no longer re-renders AcceptCasesSection or remounts CaseCard.
+  // so typing in any field doesn't re-render AcceptCasesSection.
 
   const { data: pricesData = [] } = useQuery({
     queryKey: ['prices'],
@@ -844,13 +844,17 @@ function AcceptCasesSection({ queryClient }) {
     : arrivedAtLabAll;
   const underReview  = cases.filter(c => c.status === 'UNDER_REVIEW');
 
-  const CaseCard = ({ c, canAct }) => {
+  // A plain render function, NOT a component (<CaseCard/>). A component defined
+  // in here is a new type on every render — and this section re-renders on
+  // every 15s refetch and every keystroke in the search box — so React would
+  // unmount and remount the card each time, wiping the half-filled Accept form.
+  const renderCaseCard = (c, canAct) => {
     const isOpen  = openId === c.id;
     const accentColor = c.status === 'UNDER_REVIEW' ? 'var(--brand)'
       : c.status === 'PICKUP_ASSIGNED' ? 'var(--accent)' : 'var(--text-3)';
 
     return (
-      <div style={{ borderBottom: '1px solid var(--border)', borderLeft: `3px solid ${accentColor}`, padding: '14px 18px' }}>
+      <div key={c.id} style={{ borderBottom: '1px solid var(--border)', borderLeft: `3px solid ${accentColor}`, padding: '14px 18px' }}>
         {/* Case info row */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
           <div style={{ flex: 1, minWidth: 0 }}>
@@ -919,7 +923,7 @@ function AcceptCasesSection({ queryClient }) {
         </div>
 
         {/* ── Accept form — rendered as a stable module-level component so typing
-             doesn't re-render AcceptCasesSection and remount CaseCard ── */}
+             survives list refreshes ── */}
         {isOpen && action === 'accept' && (() => {
           // This IIFE only evaluates once when action==='accept', not on typing.
           // All typing state lives inside <AcceptForm>.
@@ -979,7 +983,7 @@ function AcceptCasesSection({ queryClient }) {
             <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}><MdSearch className="mi" size={15} /> Under Review</div>
             <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{underReview.length} awaiting dentist info</span>
           </div>
-          <div>{underReview.map(c => <CaseCard key={c.id} c={c} canAct />)}</div>
+          <div>{underReview.map(c => renderCaseCard(c, true))}</div>
         </div>
       )}
 
@@ -1029,7 +1033,7 @@ function AcceptCasesSection({ queryClient }) {
               <p>No arrived case matches "{arrivedSearch}".</p>
             </div>
           ) : (
-            <div>{arrivedAtLab.map(c => <CaseCard key={c.id} c={c} canAct />)}</div>
+            <div>{arrivedAtLab.map(c => renderCaseCard(c, true))}</div>
           )}
         </div>
       )}
@@ -1047,7 +1051,7 @@ function AcceptCasesSection({ queryClient }) {
             <p>Cases where a driver is on the way to collect the impression will appear here.</p>
           </div>
         ) : (
-          <div>{inTransit.map(c => <CaseCard key={c.id} c={c} canAct={false} />)}</div>
+          <div>{inTransit.map(c => renderCaseCard(c, false))}</div>
         )}
       </div>
 
@@ -1063,7 +1067,7 @@ function AcceptCasesSection({ queryClient }) {
             <div className="empty-title">No cases waiting for pickup</div>
           </div>
         ) : (
-          <div>{pending.map(c => <CaseCard key={c.id} c={c} canAct={false} />)}</div>
+          <div>{pending.map(c => renderCaseCard(c, false))}</div>
         )}
       </div>
     </>

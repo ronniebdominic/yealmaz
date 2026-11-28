@@ -379,8 +379,18 @@ function PhoneOrderModal({ executives, onClose, onSuccess }) {
     }
   };
 
+  // Clicking the dark backdrop used to close the form and throw away whatever
+  // was typed — including when a text selection was dragged and released just
+  // outside the form. Now the backdrop only closes it when the click both
+  // started and ended there AND nothing has been filled in yet; otherwise use × / Cancel.
+  const isDirty = Object.entries(form).some(([k, v]) =>
+    k === 'deliveryType' ? v !== 'NORMAL' : (typeof v === 'string' ? v.trim() !== '' : !!v));
+  const [downOnBackdrop, setDownOnBackdrop] = useState(false);
+
   return (
-    <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+    <div className="modal-overlay"
+      onMouseDown={e => setDownOnBackdrop(e.target === e.currentTarget)}
+      onClick={e => { if (downOnBackdrop && e.target === e.currentTarget && !isDirty) onClose(); }}>
       <div className="modal" style={{ maxWidth: 520 }}>
         <div className="modal-header">
           <div className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}><MdCall className="mi" size={18} /> New Phone Order</div>
