@@ -487,6 +487,8 @@ export default function AdminDashboard() {
             }}>
               {[
                 { label: 'Today',      f: () => { const n=todayLocal(); setFromDate(n); setToDate(n); setDrillKey(null); } },
+                // Monday of the current week → today (local time).
+                { label: 'This Week',  f: () => { const d=new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); setFromDate(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`); setToDate(todayLocal()); setDrillKey(null); } },
                 { label: 'This Month', f: () => { const n=new Date(); setFromDate(`${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01`); setToDate(todayLocal()); setDrillKey(null); } },
                 { label: 'This Year',  f: () => { setFromDate(`${thisYear}-01-01`); setToDate(todayLocal()); setDrillKey(null); } },
                 { label: 'All Time',   f: () => { setFromDate('2020-01-01'); setToDate(todayLocal()); setDrillKey(null); } },
